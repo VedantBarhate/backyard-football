@@ -69,9 +69,8 @@ function footballer(ctx: CanvasRenderingContext2D, state: MatchState, side: Side
   const { x, y } = state.players[side][index];
   const control = state.controls[side];
   const active = control.index === index;
-  const label = state.teamSize === 3 ? index + 1 : side === 'blue' ? 1 : 2;
   circle(ctx, x + 2, y + 5, PLAYER.radius + 2, '#0d1c15a0');
-  if (active && state.teamSize === 3) {
+  if (active) {
     ctx.beginPath();
     ctx.arc(x, y, PLAYER.radius + 7, 0, 2 * Math.PI);
     ctx.lineWidth = 2.5;
@@ -84,7 +83,7 @@ function footballer(ctx: CanvasRenderingContext2D, state: MatchState, side: Side
   ctx.font = 'bold 17px system-ui';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(String(label), x, y + 1);
+  ctx.fillText(String(index + 1), x, y + 1);
   if (active && control.chargeTicks) {
     const power = control.chargeTicks / KICK.chargeTicks;
     ctx.fillStyle = '#101914';

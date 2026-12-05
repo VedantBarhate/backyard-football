@@ -70,8 +70,8 @@ test('two local players can move, score, pause and restart through the game scre
   await page.keyboard.up('ArrowUp');
   const movingBlue = await position(pitch, PLAYER_COLOR.blue);
   const movingRed = await position(pitch, PLAYER_COLOR.red);
-  expect(movingBlue.x - firstBlue.x).toBeGreaterThan(0.10);
-  expect(firstRed.y - movingRed.y).toBeGreaterThan(0.18);
+  expect(movingBlue.x - firstBlue.x).toBeGreaterThan(0.035);
+  expect(firstRed.y - movingRed.y).toBeGreaterThan(0.065);
 
   await page.keyboard.press('Space');
   await page.clock.runFor(1800);
@@ -107,7 +107,7 @@ test('3-a-side highlights selection, honors each switch key, and shows shot char
   await page.clock.install({ time: start });
   await page.clock.pauseAt(new Date(start.getTime() + 1000));
   await page.goto(origin);
-  await page.getByRole('radio', { name: '3-a-side' }).check();
+  await expect(page.getByText('Local 3-a-side')).toBeVisible();
   await page.getByRole('button', { name: 'Kick off' }).click();
   await page.clock.runFor(3100);
   const pitch = page.getByLabel('Football pitch');

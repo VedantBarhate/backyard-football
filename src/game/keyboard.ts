@@ -5,9 +5,8 @@ export const keys = {
   red: { left: 'ArrowLeft', right: 'ArrowRight', up: 'ArrowUp', down: 'ArrowDown', shoot: 'Enter', switchPlayer: 'ShiftRight' },
 } as const;
 
-const controls = new Set<string>([...Object.values(keys.blue), ...Object.values(keys.red)]);
-
-export function createKeyboard() {
+export function createKeyboard(side?: Side) {
+  const controls = new Set<string>(side ? Object.values(keys[side]) : [...Object.values(keys.blue), ...Object.values(keys.red)]);
   const held = new Set<string>();
   const releases = new Set<string>();
   const switches = new Set<string>();

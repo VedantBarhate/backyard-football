@@ -1,7 +1,6 @@
 import { BALL, KICK, MATCH, PITCH, PLAYER, SELECTION, SUBSTEPS, TICK_SECONDS } from './rules';
 
 export type Side = 'blue' | 'red';
-export type TeamSize = 1 | 3;
 export type Phase = 'countdown' | 'playing' | 'goal' | 'full-time';
 type Axis = -1 | 0 | 1;
 
@@ -23,7 +22,7 @@ interface Body {
   vy: number;
 }
 
-interface Footballer extends Body {
+export interface Footballer extends Body {
   cooldown: number;
 }
 
@@ -35,7 +34,6 @@ interface TeamControl {
 }
 
 export interface MatchState {
-  teamSize: TeamSize;
   phase: Phase;
   paused: boolean;
   clockTicks: number;
@@ -59,12 +57,12 @@ const playerDrag = Math.exp(-PLAYER.drag * TICK_SECONDS);
 function kickoff(state: MatchState) {
   state.phase = 'countdown';
   state.phaseTicks = MATCH.kickoffTicks;
-  Object.assign(state, kickoffPositions(state.teamSize));
+  Object.assign(state, kickoffPositions());
 }
 
-function kickoffPositions(teamSize: TeamSize): Pick<MatchState, 'players' | 'ball' | 'controls'> {
+function kickoffPositions(): Pick<MatchState, 'players' | 'ball' | 'controls'> {
   const y = PITCH.height / 2;
-  const spots = teamSize === 3 ? [[0.32, 0.5], [0.23, 0.23], [0.23, 0.77]] : [[0.32, 0.5]];
+  const spots = [[0.32, 0.5], [0.23, 0.23], [0.23, 0.77]];
   const lineup = (side: Side) => spots.map(([column, row]) => ({
     x: PITCH.width * (side === 'blue' ? column : 1 - column),
     y: PITCH.height * row,
@@ -78,17 +76,15 @@ function kickoffPositions(teamSize: TeamSize): Pick<MatchState, 'players' | 'bal
   };
 }
 
-export function createMatch(teamSize: TeamSize = 1): MatchState {
+export function createMatch(): MatchState {
   return {
-    teamSize,
     phase: 'countdown', paused: false, clockTicks: MATCH.playTicks, phaseTicks: MATCH.kickoffTicks,
     score: { blue: 0, red: 0 }, lastGoal: null,
-    ...kickoffPositions(teamSize),
+    ...kickoffPositions(),
   };
 }
 
 export function setPaused(state: MatchState, paused: boolean) {
-  if (state.phase === 'full-time') return;
   state.paused = paused;
   if (paused) clearShots(state);
 }
@@ -136,7 +132,6 @@ function kick(player: Footballer, ball: Body, side: Side, chargeTicks: number) {
 }
 
 function updateSelection(players: Footballer[], control: TeamControl, ball: Body, input: Input) {
-  if (players.length === 1) return;
   if (input.switchPlayer) {
     control.index = (control.index + 1) % players.length;
     control.manualTicks = SELECTION.manualTicks;
@@ -194,6 +189,19 @@ function constrain(body: Body, position: 'x' | 'y', velocity: 'vx' | 'vy', min: 
   } else if (body[position] > max) {
     body[position] = max;
     if (body[velocity] > 0) body[velocity] *= -bounce;
+  }
+}
+
+function constrainPlayer(player: Footballer) {
+  constrain(player, 'x', 'vx', PLAYER.radius, PITCH.width - PLAYER.radius, 0);
+  constrain(player, 'y', 'vy', PLAYER.radius, PITCH.height - PLAYER.radius, 0);
+}
+
+export function predictMovement(player: Footballer, input: Input) {
+  accelerate(player, input);
+  for (let index = 0; index < SUBSTEPS; index += 1) {
+    drift(player);
+    constrainPlayer(player);
   }
 }
 
@@ -255,10 +263,7 @@ function moveWorld(ball: Body, players: Footballer[]): Side | null {
         separatePlayers(players[first], players[second]);
       }
     }
-    for (const player of players) {
-      constrain(player, 'x', 'vx', PLAYER.radius, PITCH.width - PLAYER.radius, 0);
-      constrain(player, 'y', 'vy', PLAYER.radius, PITCH.height - PLAYER.radius, 0);
-    }
+    for (const player of players) constrainPlayer(player);
 
     const { x, y } = ball;
     drift(ball);

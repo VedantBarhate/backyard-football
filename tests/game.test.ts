@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createMatch, IDLE_INPUT, setPaused, stepMatch, winner, type Inputs, type MatchState, type TeamSize } from '../src/game/engine';
+import { createMatch, IDLE_INPUT, setPaused, stepMatch, winner, type Inputs, type MatchState } from '../src/game/engine';
 import { createKeyboard } from '../src/game/keyboard';
 import { BALL, KICK, MATCH, PITCH, PLAYER, SELECTION } from '../src/game/rules';
 
@@ -13,8 +13,8 @@ function advance(match: MatchState, ticks: number, inputs: Inputs = idle) {
   for (let tick = 0; tick < ticks; tick += 1) stepMatch(match, inputs);
 }
 
-function liveMatch(size: TeamSize = 1) {
-  const match = createMatch(size);
+function liveMatch() {
+  const match = createMatch();
   advance(match, MATCH.kickoffTicks);
   return match;
 }
@@ -53,6 +53,7 @@ describe('football simulation', () => {
   it('keeps players and the ball within the arcade walls', () => {
     const match = liveMatch();
     Object.assign(match.players.blue[0], { x: PLAYER.radius + 1 });
+    match.ball.x = 65;
     advance(match, 22, { ...idle, blue: { ...IDLE_INPUT, x: -1 } });
     expect(match.players.blue[0].x).toBe(PLAYER.radius);
     expect(Math.abs(match.players.blue[0].vx)).toBe(0);
@@ -187,7 +188,7 @@ describe('football simulation', () => {
 
 describe('team selection and shooting', () => {
   it('selects the closest teammate and keeps a manual switch for its full window', () => {
-    const match = liveMatch(3);
+    const match = liveMatch();
     expect(match.players.blue).toHaveLength(3);
     expect(match.players.red).toHaveLength(3);
     const near = match.players.blue[1];
@@ -207,7 +208,7 @@ describe('team selection and shooting', () => {
   });
 
   it('does not switch for a small distance advantage', () => {
-    const match = liveMatch(3);
+    const match = liveMatch();
     const first = match.players.blue[0];
     const second = match.players.blue[1];
     Object.assign(match.ball, { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 - 3 });
@@ -234,7 +235,7 @@ describe('team selection and shooting', () => {
   });
 
   it('cancels a held shot when switching to a different player', () => {
-    const match = liveMatch(3);
+    const match = liveMatch();
     advance(match, 18, charge);
     stepMatch(match, { ...idle, blue: { ...charge.blue, switchPlayer: true } });
     const teammate = match.players.blue[1];
@@ -248,14 +249,14 @@ describe('team selection and shooting', () => {
   });
 
   it('restores both three-player formations after a goal', () => {
-    const match = liveMatch(3);
+    const match = liveMatch();
     stepMatch(match, switchBlue);
     Object.assign(match.ball, { x: PITCH.width + BALL.radius - 1, vx: BALL.speed });
     stepMatch(match, idle);
     advance(match, MATCH.goalTicks);
     expect(match.phase).toBe('countdown');
-    expect(match.players).toEqual(createMatch(3).players);
-    expect(match.controls).toEqual(createMatch(3).controls);
+    expect(match.players).toEqual(createMatch().players);
+    expect(match.controls).toEqual(createMatch().controls);
     expect(match.score.blue).toBe(1);
   });
 });

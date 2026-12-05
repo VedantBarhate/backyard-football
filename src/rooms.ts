@@ -28,6 +28,8 @@ export function roomErrorMessage(error: unknown): string {
 export function createFootballRooms(origin: string) {
   return createRoomsClient({
     peer: {
+      unreliable: true,
+      maxBufferedBytes: 24 * 1024,
       iceServers: new URL(origin).protocol === 'https:' ? [{ urls: 'stun:stun.l.google.com:19302' }] : [],
     },
   });

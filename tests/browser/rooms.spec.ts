@@ -66,10 +66,8 @@ test('a private Rooms lobby admits two players and exchanges peer data', async (
     await expect(third.getByRole('alert')).toHaveText('This room already has a guest.');
 
     await host.getByRole('button', { name: 'Mark ready' }).click();
-    await expect(host.getByText('Both players ready')).toHaveCount(0);
-    await guest.getByRole('button', { name: 'Mark ready' }).click();
-    await expect(host.getByText('Both players ready')).toBeVisible();
-    await expect(guest.getByText('Both players ready')).toBeVisible();
+    await expect(host.getByRole('button', { name: 'Mark unready' })).toBeVisible();
+    await expect(host.getByLabel('Football pitch')).toHaveCount(0);
 
     await send(host, 'Hello from the host');
     await expect(guest.getByRole('log')).toHaveText('Hello from the host');
@@ -97,4 +95,103 @@ test('the lobby shows a useful error for an invalid invitation', async ({ page }
   await page.getByLabel('Invitation').fill('invalid-test-invite');
   await page.getByRole('button', { name: 'Join room' }).click();
   await expect(page.getByRole('alert')).toHaveText('That invitation is invalid or has expired.');
+});
+
+test('a 3-a-side Rooms match syncs a guest goal, reconnect, and automatic rematch', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const hostContext = await browser.newContext();
+  const guestContext = await browser.newContext();
+  try {
+    const host = await hostContext.newPage();
+    const guest = await guestContext.newPage();
+    await host.addInitScript(() => {
+      const original = RTCPeerConnection.prototype.createDataChannel;
+      const channels: RTCDataChannel[] = [];
+      RTCPeerConnection.prototype.createDataChannel = function (...args) {
+        const channel = original.apply(this, args);
+        channels.push(channel);
+        return channel;
+      };
+      Object.defineProperty(window, '__testChannels', { value: channels });
+    });
+    await host.clock.install({ time: new Date() });
+    await host.goto(baseURL);
+    await host.getByLabel('Owner passphrase').fill(passphrase);
+    await host.getByRole('button', { name: 'Sign in' }).click();
+    await host.getByRole('button', { name: 'Create room' }).click();
+    await guest.goto(await host.getByLabel('Invite link').inputValue());
+    await guest.getByRole('button', { name: 'Join room' }).click();
+    await Promise.all([host, guest].map((page) => expect(page.getByRole('status', { name: 'Peer connection' })).toHaveText('Connected')));
+    await host.getByRole('button', { name: 'Mark ready' }).click();
+    await expect(host.getByLabel('Football pitch')).toHaveCount(0);
+    await guest.getByRole('button', { name: 'Mark ready' }).click();
+    await Promise.all([host, guest].map((page) => expect(page.getByLabel('Football pitch')).toBeVisible()));
+    await expect(host.getByLabel('Match time')).not.toHaveText('3:00');
+    await host.getByLabel('Football pitch').click();
+    await host.keyboard.down('w');
+    await host.waitForTimeout(550);
+    await host.keyboard.up('w');
+
+    await guest.getByLabel('Football pitch').click();
+    await guest.keyboard.press('q');
+    await Promise.all([host, guest].map((page) => expect(page.getByLabel('Red active player')).toHaveText('2')));
+    await expect(guest.getByLabel('Red active player')).toHaveText('1');
+    await guest.keyboard.down('Space');
+    await guest.waitForTimeout(700);
+    await guest.keyboard.down('a');
+    await guest.waitForTimeout(570);
+    await guest.keyboard.up('a');
+    await guest.keyboard.up('Space');
+    await Promise.all([host, guest].map((page) => expect(page.getByLabel('Red score')).toHaveText('1')));
+
+    await host.evaluate(() => {
+      const channels = (window as Window & { __testChannels?: RTCDataChannel[] }).__testChannels;
+      const channel = channels?.find((item) => item.ordered && item.readyState === 'open');
+      if (!channel) throw new Error('No reliable Rooms channel to interrupt');
+      channel.close();
+    });
+    await expect(host.getByText('Connection interrupted')).toBeVisible();
+    await host.getByRole('button', { name: 'Reconnect' }).click();
+    await Promise.all([host, guest].map((page) => expect(page.getByRole('button', { name: 'Mark ready' })).toBeVisible()));
+    const frozen = await host.getByLabel('Match time').textContent();
+    await host.waitForTimeout(500);
+    await expect(host.getByLabel('Match time')).toHaveText(frozen ?? '');
+    await host.getByRole('button', { name: 'Mark ready' }).click();
+    await guest.getByRole('button', { name: 'Mark ready' }).click();
+    await expect(host.getByText('Waiting to resume')).toHaveCount(0);
+    await expect(guest.getByText('Waiting to resume')).toHaveCount(0);
+    await Promise.all([host, guest].map((page) => expect(page.getByLabel('Red score')).toHaveText('1')));
+
+    await host.clock.pauseAt(new Date(await host.evaluate(() => Date.now()) + 500));
+    const [minutes, seconds] = (await host.getByLabel('Match time').innerText()).split(':').map(Number);
+    await host.clock.runFor((minutes * 60 + seconds - 1) * 1000);
+    await expect.poll(async () => {
+      await host.clock.runFor(100);
+      return host.getByText('Red wins', { exact: true }).count();
+    }, { intervals: [50] }).toBe(1);
+    for (const page of [host, guest]) {
+      await expect(page.getByText('Red wins', { exact: true })).toBeVisible();
+      await expect(page.getByLabel('Match time')).toHaveText('0:00');
+      await expect(page.getByLabel('Blue score')).toHaveText('0');
+      await expect(page.getByLabel('Red score')).toHaveText('1');
+      await expect(page.getByLabel('Next match countdown')).toHaveText('5s');
+    }
+
+    await host.clock.runFor(2100);
+    await Promise.all([host, guest].map((page) => expect(page.getByLabel('Next match countdown')).toHaveText('3s')));
+    await host.clock.runFor(3000);
+    await expect.poll(async () => {
+      await host.clock.runFor(100);
+      return guest.getByLabel('Red score').innerText();
+    }, { intervals: [50] }).toBe('0');
+    await host.clock.runFor(4400);
+    for (const page of [host, guest]) {
+      await expect(page.getByLabel('Next match countdown')).toHaveCount(0);
+      await expect(page.getByLabel('Blue score')).toHaveText('0');
+      await expect(page.getByLabel('Red score')).toHaveText('0');
+      await expect(page.getByLabel('Match time')).toHaveText(/^2:\d\d$/);
+    }
+  } finally {
+    await Promise.all([hostContext.close(), guestContext.close()]);
+  }
 });

@@ -5,5 +5,6 @@ export const PLAYER = { radius: 18, speed: 295, acceleration: 1700, drag: 11 } a
 export const BALL = { radius: 10, speed: 940, drag: 1.25, bounce: 0.8 } as const;
 export const KICK = { range: PLAYER.radius + BALL.radius + 13, impulse: 735, maxImpulse: 940, chargeTicks: 39, cooldownTicks: 16 } as const;
 export const SELECTION = { margin: 18, manualTicks: 48 } as const;
-export const MATCH = { playTicks: 180 * TICK_RATE, kickoffTicks: 3 * TICK_RATE, goalTicks: TICK_RATE } as const;
+export const TEAM_SIZE = 3;
+export const MATCH = { playTicks: 180 * TICK_RATE, kickoffTicks: 3 * TICK_RATE, goalTicks: TICK_RATE, resultTicks: 5 * TICK_RATE } as const;
 export const SUBSTEPS = 3;

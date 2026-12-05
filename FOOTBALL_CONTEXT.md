@@ -6,7 +6,7 @@
 
 ## 1. Project objective
 
-Build a small, fast, polished, private 1v1 browser football game that demonstrates how a real multiplayer application can be built on top of the completed Backyard Connect framework.
+Build a small, fast, polished, private 3-a-side browser football game with one human per team that demonstrates how a real multiplayer application can be built on top of the completed Backyard Connect framework.
 
 The game must be an independent, ready-to-deploy application, not another networking framework, a demo embedded in the SDK repository, or a centrally hosted multiplayer service.
 
@@ -97,7 +97,7 @@ Owner enters documented credentials
         Owner          Friend
         login          invite
             \          /
-          Private 1v1 room
+      Private 3-a-side room
                  |
         WebRTC football match
 ```
@@ -146,13 +146,13 @@ A HaxBall-inspired, original 2D top-down arcade football game. It should be easy
 
 | Feature | V1 target |
 | --- | --- |
-| Players | Exactly two human players; one footballer per player |
+| Players | Exactly two human players, each controlling one of three footballers on their team |
 | View | Full pitch, top-down 2D |
-| Controls | WASD or arrow keys to move; Space to kick |
+| Controls | Both online players use WASD to move, Space to shoot, and Q to switch. In shared-keyboard practice Red uses arrows, Enter, and Right Shift. Holding shoot charges the shot. |
 | Mechanics | Acceleration/deceleration, ball momentum and friction, player/ball/post/wall collisions |
 | Pitch | Two goals, center circle, markings, arcade boundaries |
 | Match | Timed match, scoreboard, winner/draw, rematch |
-| Game modes | Private online 1v1; local development/test harness |
+| Game modes | Private online 3-a-side with two humans and a local development/test harness |
 | Platforms | Desktop browsers with keyboard initially; responsive layout |
 | Networking | Rooms only; direct WebRTC or TURN relay |
 | Visual identity | Original, clean, lightweight graphics; blue/red distinguishable players |
@@ -172,7 +172,7 @@ These are working defaults, not additional owner-approved requirements. Expose t
 
 ### 4.2 Out of scope
 
-Federation, public matchmaking, accounts for guests, online rankings, tournaments, teams of multiple footballers, AI opponents, 3D, realistic FIFA-style simulation, licensed clubs/players/assets, native apps, mandatory controller/touch support, spectators, host migration and persistent match history are excluded from V1. Mobile browsers may display the UI but should not be advertised as fully playable until touch controls are implemented and tested.
+Federation, public matchmaking, accounts for guests, online rankings, tournaments, additional human players, AI opponents, 3D, realistic FIFA-style simulation, licensed clubs/players/assets, native apps, mandatory controller/touch support, spectators, host migration and persistent match history are excluded from V1. Mobile browsers may display the UI but should not be advertised as fully playable until touch controls are implemented and tested.
 
 ## 5. Application flow and UI
 
@@ -206,7 +206,7 @@ The diagram is conceptual; use explicit app states and the SDK's actual room/ses
 - Guest: open the invite (or paste supported invitation code), choose a nickname if desired, join without owner credentials. Provide useful expired/full/invalid invite errors. Do not invent an invite format separate from Rooms.
 - Lobby: two seats, player names/colors, peer connection status, measured ping, direct/relay/unknown path where supported, readiness and leave action. Do not let room readiness alone start a match before the actual game transport is usable and both clients have accepted the game protocol.
 - Match: pitch, score, timer, input hints, pause/disconnect overlay, concise connection status. Canvas handles frequent game rendering; UI components do not rerender on every physics tick.
-- Result: clear winner or draw, final score, mutually agreed rematch and return/leave. Start a fresh match identity and clear old inputs, timers and packet sequences.
+- Result: show the winner or draw and final score for five seconds, with a shared countdown. While both players stay in the room, start a fresh online match automatically with a new match identity, reset timer, and clear input and packet state. Either player can leave the room at any time.
 
 Accessibility basics: visible keyboard focus, legible text, labels and non-color-only player indicators, contrast, reduced unnecessary animation. Keyboard events must not intercept typing in inputs. Clear movement on blur, visibility change and loss of control focus. Scale the canvas to available space without changing physics coordinates or pitch aspect ratio.
 
@@ -367,7 +367,7 @@ Work sequentially. Do not advance to the next stage without explicit owner appro
 **Goal:** Make the football gameplay work independently of networking.
 
 - Implement pure fixed-step simulation, movement, collisions, ball friction and kick, pitch boundaries/posts, goal detection, scoring, countdown, match timer, reset and full-time.
-- Build Canvas renderer and keyboard controls. Provide a local development/test harness with two independently controllable simulated players (e.g. separate key sets); not a mandatory released offline mode.
+- Build Canvas renderer and keyboard controls. Provide a local development/test harness with two independently controllable teams and separate key sets.
 - Tune basic feel with repeatable test scenarios and manual playtests. Keep engine and renderer independent.
 
 **Acceptance:** playable local match with scoring, timer and result; deterministic/repeatable engine tests for collisions, diagonal speed, kick range/cooldown, goal once-only, high-speed crossing, pause/reset and match end. No multiplayer required yet beyond preserving Stage 1 regression tests.
@@ -381,7 +381,7 @@ Work sequentially. Do not advance to the next stage without explicit owner appro
 - Add real browser tests proving both players control their own footballer, can kick and score, and converge on the same match result. Validate guest attempts to modify score/position are rejected.
 - Add disconnect behavior sufficient for safe testing, then polish it in Stage 5.
 
-**Acceptance:** a complete 1v1 match in two browser contexts; synchronized score, phase and timer; no divergent authority; no gameplay in Vercel/Redis; packet validation and duplicate/stale input tests pass. Record actual measured update rates and any SDK delivery limitations.
+**Acceptance:** a complete 3-a-side match in two browser contexts with one human per team; synchronized score, phase and timer; no divergent authority; no gameplay in Vercel/Redis; packet validation and duplicate/stale input tests pass. Record actual measured update rates and any SDK delivery limitations.
 
 ### Stage 4 — Complete game experience
 
@@ -389,7 +389,7 @@ Work sequentially. Do not advance to the next stage without explicit owner appro
 
 - Polish landing, owner login, guest invitation flow, lobby, readiness, kickoff, HUD, goal/reset, results, rematch and leave screens.
 - Add clear connection/ping/path states, readable errors, controls/help, responsive pitch scaling and keyboard accessibility.
-- Add the end-to-end match lifecycle tests, including guest invite opened in a separate browser session, mutual rematch with fresh match state and repeated cleanup.
+- Extend the end-to-end match lifecycle tests, including guest invite opened in a separate browser session, automatic rematch with fresh match state, and repeated cleanup.
 
 **Acceptance:** users can go from site landing to full-time and rematch without developer tools, manual signaling, refresh hacks or terminal steps. Invite/room errors are clear; no unexplained blank screens or dangling game loops.
 
@@ -455,7 +455,7 @@ If this document conflicts with actual SDK capabilities, do not invent a feature
 
 ## 13. Definition of done
 
-Backyard Football V1 is complete when a new person can follow the public README from a fresh GitHub fork, import it into Vercel, configure their own documented credentials, deploy without editing code, invite a friend who has no deployment/account requirements, and play a complete private 1v1 match with synchronized scores and a rematch option.
+Backyard Football V1 is complete when a new person can follow the public README from a fresh GitHub fork, import it into Vercel, configure their own documented credentials, deploy without editing code, invite a friend who has no deployment/account requirements, and play a complete private 3-a-side match with synchronized scores and a rematch option.
 
 The application must use the owner-selected Backyard Connect `v0.1.0-alpha.0` release as its actual Rooms networking dependency, automatically installed through the committed manifest and lockfile, keep long-lived credentials private, prefer direct WebRTC and support documented optional TURN without a mandatory shared Backyard service. It must honestly describe network restrictions, free-tier limitations and verified platform support.
 

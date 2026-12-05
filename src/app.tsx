@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { invitationLink, pastedInvite } from './rooms';
 import { useLobby } from './use-lobby';
+import { OnlineRoom } from './multiplayer/online-room';
 
 type Controller = ReturnType<typeof useLobby>;
 type Lobby = NonNullable<Controller['lobby']>;
@@ -75,7 +76,7 @@ function RoomPanel({ controller, lobby, origin }: { controller: Controller; lobb
         )}
         <button type="button" className="secondary" disabled={busy} onClick={() => { void controller.leave(session); }}>Leave room</button>
       </div>
-      {room.allReady && connected && <p className="ready-note" role="status">Both players ready</p>}
+      {room.allReady && connected && <p className="ready-note" role="status">Both players ready. Connecting match…</p>}
       <section className="connection-test" aria-labelledby="test-heading">
         <h3 id="test-heading">Connection test</h3>
         <div className="connection-details">
@@ -129,11 +130,11 @@ export function App({ origin, initialCode = '' }: { origin: string; initialCode?
     setMode(next);
   }
 
-  return (
+  const layout = (
     <main className="layout">
       <header className="identity">
         <h1>Backyard<br />Football<span>.</span></h1>
-        <p>Private 1v1 rooms</p>
+        <p>Private 3-a-side matches</p>
         <Pitch />
       </header>
       <section className="panel" aria-labelledby="room-heading">
@@ -168,5 +169,15 @@ export function App({ origin, initialCode = '' }: { origin: string; initialCode?
         {notice && <p className="notice" role="status">{notice}</p>}
       </section>
     </main>
+  );
+  if (!lobby) return layout;
+  return (
+    <OnlineRoom
+      key={lobby.room.roomId} session={lobby.session} room={lobby.room} connection={lobby.connection}
+      busy={busy} error={error}
+      onReady={() => { void controller.toggleReady(lobby.session); }}
+      onReconnect={() => { void controller.reconnect(lobby.session); }}
+      onLeave={() => { void controller.leave(lobby.session); }}
+    >{layout}</OnlineRoom>
   );
 }

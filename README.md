@@ -1,6 +1,6 @@
 # Backyard Football
 
-Backyard Football is a private 1v1 browser football project. The deployed Rooms lobby supports invites, readiness, test messages, and WebRTC ping. The Stage 2 match is available in a local development harness.
+Backyard Football is a private 3-a-side browser game with one human per team. Backyard Connect Rooms handles invites and the WebRTC connection. The host's browser runs the match and both players see the same score and clock.
 
 ## Fork → Configure → Deploy → Invite → Play
 
@@ -8,7 +8,9 @@ Backyard Football is a private 1v1 browser football project. The deployed Rooms 
 2. Connect an Upstash Redis database to the project through Vercel Marketplace. Check that `KV_REST_API_URL` and `KV_REST_API_TOKEN` are available to Production. For an existing Upstash database, enter the REST URL and read-write REST token as `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` instead. Use the database's primary REST endpoint. [Upstash on Vercel Marketplace](https://vercel.com/marketplace/upstash/upstash-kv)
 3. Use a password manager to generate and save a unique owner passphrase of at least 12 characters. Set `BACKYARD_OWNER_PASSPHRASE` as a server-side Production variable. Leave Vercel system environment variables enabled so the SDK can use your stable production domain and project ID. [Vercel system environment variables](https://vercel.com/docs/environment-variables/system-environment-variables)
 4. Deploy or redeploy after saving the settings. Open the stable production HTTPS domain. Sign in with the passphrase, create a room, and copy the invite link to send to a friend.
-5. Your friend opens the link on the same site and selects **Join room**. Once connected, both players can mark ready. Use **Connection test** to send a message and measure ping in Stage 1.
+5. Your friend opens the link on the same site and selects **Join room**. Once connected, both players select **Mark ready**. The kickoff countdown starts after the browsers confirm they can exchange game data. The host plays Blue and the guest plays Red. Both use **WASD** to move, **Q** to switch, and **Space** to shoot. You can run the lobby's **Connection test** before marking ready.
+
+At full time, both players see the result and a five-second countdown. The room starts a fresh match automatically while both players stay connected. Select **Leave room** whenever you want to stop.
 
 Guests can use the invite without a GitHub, Vercel, Upstash, TURN, or game account. Keep deployment access configured so invited guests can open the production domain. Each fork uses its own deployment and database configuration.
 
@@ -31,6 +33,8 @@ The app uses the public Google STUN endpoint on HTTPS deployments. A compatible 
 
 If the invite expires, the host can generate a new one while the guest seat is open. If the room fails to connect, check that both browsers use the configured domain, then try **Reconnect**. For **Rooms is unavailable**, check the Production environment settings and redeploy.
 
+If the peer connection drops mid-match, keep both browser pages open. Select **Reconnect** when it appears and mark both players ready again if prompted. A recovered connection continues from the host's paused score, positions, and clock. If the match times out or the host closes the page, start a fresh match.
+
 ## Local development
 
 Use Node.js 24 and pnpm 10.28.2.
@@ -42,16 +46,16 @@ pnpm install --frozen-lockfile
 pnpm dev:game
 ```
 
-Open `http://127.0.0.1:4173` on a desktop browser, choose **1-a-side** or **3-a-side**, and select **Kick off**. One human controls each side using the shared keyboard. The harness runs without a Rooms server or owner passphrase.
+Open `http://127.0.0.1:4173` on a desktop browser and select **Kick off**. One human controls each three-player side using the shared keyboard. The harness runs without a Rooms server or owner passphrase. Local practice uses a separate key layout for Red.
 
-| Team | Move | Shoot | Switch in 3-a-side |
+| Team | Move | Shoot | Switch |
 | --- | --- | --- | --- |
 | Blue | WASD | Space | Q |
 | Red | Arrow keys | Enter | Right Shift |
 
-In 3-a-side, the ring and scoreboard show the active footballer. Control moves to a substantially closer teammate as the ball moves. A manual switch cycles through teammates and holds your choice briefly. Inactive teammates stay on the pitch and can block the ball. Tap shoot for a quick kick, or hold it until the meter fills and release for more power. The active player must be within kicking range when you release.
+The ring and scoreboard show the active footballer. Control moves to a substantially closer teammate as the ball moves. A manual switch cycles through teammates and holds your choice briefly. Inactive teammates stay on the pitch and can block the ball. Tap shoot for a quick kick, or hold it until the meter fills and release for more power. The active player must be within kicking range when you release.
 
-Press **Esc** or select **Pause** to pause. Moving away from the browser window also pauses the match. The match runs for three minutes of play. The clock stops during kickoff countdowns, goal resets, and pauses. The final score determines a winner or draw.
+In local play, press **Esc** or select **Pause** to pause. Moving away from the browser window also pauses local play. A match runs for three minutes of play. The clock stops during kickoff countdowns, goal resets, and pauses. The final score determines a winner or draw.
 
 ### Rooms lobby
 
@@ -72,4 +76,4 @@ pnpm test:browser
 
 `pnpm check` runs lint, type checking, Vitest, and the production build. Playwright starts its own local server on an available port with an ephemeral test passphrase. To use an installed Chrome channel, set `BACKYARD_BROWSER_CHANNEL=chrome`. Local checks require no Redis or TURN configuration.
 
-See the [project specification](FOOTBALL_CONTEXT.md), [roadmap](ROADMAP.md), [Stage 1 verification report](docs/stages/stage-01-report.md), and [Stage 2 verification report](docs/stages/stage-02-report.md).
+See the [project specification](FOOTBALL_CONTEXT.md), [roadmap](ROADMAP.md), and [Stage 3 verification report](docs/stages/stage-03-report.md).
