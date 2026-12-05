@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.vercel/
+.tool-cache/
+.env*
+!.env.example
+*.tgz
+playwright-report/
+test-results/

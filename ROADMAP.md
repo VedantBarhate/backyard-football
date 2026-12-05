@@ -1,0 +1,12 @@
+# Backyard Football roadmap
+
+| Stage | Deliverable |
+| --- | --- |
+| 1. Foundation and deployment baseline | Independent Rooms lobby, pinned SDK, reproducible build, and Vercel configuration. See the [Stage 1 report](docs/stages/stage-01-report.md). |
+| 2. Standalone football engine | Local fixed-step simulation, pitch, controls, scoring, timer, and result. |
+| 3. Real-time two-peer gameplay | Host-authoritative match over Rooms, including validated inputs, snapshots, and resynchronization. |
+| 4. Complete game experience | Polish the invite-to-match flow, HUD, result screen, rematch, accessibility, and cleanup. |
+| 5. Reliability, performance, and security | Exercise network impairment, connection recovery, browser compatibility, and resource limits. |
+| 6. Fresh-fork deployment and V1 release | Verify deployment and a complete hosted match from a fresh fork, including separate networks and actual relay evidence. |
+
+Each stage requires owner approval. The [project specification](FOOTBALL_CONTEXT.md#10-stage-wise-development-roadmap) defines the full stage scope and acceptance criteria.
