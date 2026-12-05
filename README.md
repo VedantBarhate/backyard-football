@@ -33,7 +33,9 @@ The app uses the public Google STUN endpoint on HTTPS deployments. A compatible 
 
 If the invite expires, select **Generate new link** while the guest seat is open. Your friend can open the replacement in the same tab after leaving their old room. If the room fails to connect, check that both browsers use the configured domain, then try **Reconnect**. For **Rooms is unavailable**, check the Production environment settings and redeploy.
 
-If the peer connection drops mid-match, keep both browser pages open. Select **Reconnect** when it appears and mark both players ready again if prompted. A recovered connection continues from the host's paused score, positions, and clock. If the match times out or the host closes the page, start a fresh match.
+If the peer connection drops mid-match, select **Reconnect** when it appears and mark both players ready again if prompted. A guest who refreshes can rejoin from the same browser tab and mark ready again, provided the host still has the match. A recovered connection continues from the paused score, positions, and clock. Refreshing the host ends the match and closes the previous room when the page reconnects. Create a new room if the host leaves or recovery times out.
+
+Switching away from the host's game tab pauses the match for both players. Play resumes when the host returns. Moving keyboard focus away clears held controls.
 
 ## Local development
 
@@ -74,6 +76,6 @@ pnpm exec playwright install chromium
 pnpm test:browser
 ```
 
-`pnpm check` runs lint, type checking, Vitest, and the production build. Playwright starts its own local server on an available port with an ephemeral test passphrase. To use an installed Chrome channel, set `BACKYARD_BROWSER_CHANNEL=chrome`. Local checks require no Redis or TURN configuration.
+`pnpm check` runs lint, type checking, Vitest, and the production build. Playwright starts its own local server on an available port with an ephemeral test passphrase. Set `BACKYARD_BROWSER_CHANNEL` to `chrome` or `msedge` to use the installed browser. For Firefox, install it with `pnpm exec playwright install firefox` and set `BACKYARD_BROWSER_ENGINE=firefox`. The [Stage 5 report](docs/stages/stage-05-report.md) describes how to reproduce the local measurements and simulated impairment checks. Local checks require no Redis or TURN configuration.
 
-See the [project specification](FOOTBALL_CONTEXT.md), [roadmap](ROADMAP.md), and [Stage 4 verification report](docs/stages/stage-04-report.md).
+See the [project specification](FOOTBALL_CONTEXT.md) and [roadmap](ROADMAP.md).

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { PeerStats, PeerStatus } from './connection-status';
 import { initialInvite, invitationLink, pastedInvite } from './rooms';
 import { useLobby } from './use-lobby';
+import { readSavedRoom } from './room-recovery';
 import { OnlineRoom } from './multiplayer/online-room';
 
 type Controller = ReturnType<typeof useLobby>;
@@ -114,9 +115,9 @@ function RoomPanel({ controller, lobby, origin }: { controller: Controller; lobb
 }
 
 export function App({ origin, initialCode = '' }: { origin: string; initialCode?: string }) {
-  const controller = useLobby(origin);
+  const controller = useLobby(origin, Boolean(initialCode));
   const { lobby, busy, signedIn, notice, error, setNotice, setError } = controller;
-  const [mode, setMode] = useState<'host' | 'guest'>(initialCode ? 'guest' : 'host');
+  const [mode, setMode] = useState<'host' | 'guest'>(() => initialCode || readSavedRoom()?.seat === 'guest' ? 'guest' : 'host');
   const [code, setCode] = useState(initialCode);
   const joinButton = useRef<HTMLButtonElement>(null);
   const inRoom = Boolean(lobby);
@@ -205,6 +206,7 @@ export function App({ origin, initialCode = '' }: { origin: string; initialCode?
         )}
         {error && <p className="notice error" role="alert">{error}</p>}
         {notice && <p className="notice" role="status">{notice}</p>}
+        {!lobby && controller.canRecover && <button type="button" className="text-button" disabled={busy} onClick={controller.recoverRoom}>Retry room recovery</button>}
       </section>
     </main>
   );

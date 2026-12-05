@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import type { Invite, RoomSession, RoomView } from 'backyard-connect/rooms';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { RoomsError, type GuestAccess, type Invite, type RoomSession, type RoomView } from 'backyard-connect/rooms';
 import type { PeerPath } from './connection-status';
+import { readSavedRoom, rememberRoom } from './room-recovery';
 import { createFootballRooms, describeRoomError, roomErrorMessage } from './rooms';
 
 type Connection = RoomSession['state'];
@@ -16,32 +17,31 @@ interface Lobby {
   received: string[];
 }
 
-export function useLobby(origin: string) {
+export function useLobby(origin: string, hasInvite: boolean) {
   const [sdk] = useState(() => createFootballRooms(origin));
   const [lobby, setLobby] = useState<Lobby>();
   const [signedIn, setSignedIn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [canRecover, setCanRecover] = useState(false);
   const subscription = useRef<{ session: RoomSession; dispose: () => void } | undefined>(undefined);
   const inFlight = useRef(false);
+  const suspending = useRef(false);
 
-  useEffect(() => {
-    const disconnect = () => subscription.current?.session.disconnect();
-    window.addEventListener('pagehide', disconnect);
-    return () => {
-      window.removeEventListener('pagehide', disconnect);
-      subscription.current?.dispose();
-      subscription.current = undefined;
-    };
+  const update = useCallback((session: RoomSession, changes: Partial<Omit<Lobby, 'session'>>) => {
+    setLobby((current) => current?.session === session ? { ...current, ...changes } : current);
   }, []);
 
-  function update(session: RoomSession, changes: Partial<Omit<Lobby, 'session'>>) {
-    setLobby((current) => current?.session === session ? { ...current, ...changes } : current);
-  }
-
-  function attach(session: RoomSession, invitation?: Invite) {
+  const attach = useCallback((session: RoomSession, invitation?: Invite, access?: GuestAccess) => {
+    if (suspending.current) {
+      session.disconnect();
+      return;
+    }
     subscription.current?.dispose();
+    if (session.seat === 'owner') rememberRoom({ seat: 'owner', roomId: session.room.roomId });
+    else if (access) rememberRoom({ seat: 'guest', roomId: access.roomId, token: access.token });
+    setCanRecover(false);
     let generation = 0;
     let refresh: number | undefined;
 
@@ -68,6 +68,7 @@ export function useLobby(origin: string) {
       if (connection === 'closed') {
         subscription.current.dispose();
         subscription.current = undefined;
+        if (!suspending.current) rememberRoom(null);
         setLobby(undefined);
         return;
       }
@@ -98,9 +99,9 @@ export function useLobby(origin: string) {
     };
     setLobby({ session, invitation, room: session.room, connection: session.state, received: [] });
     if (session.state === 'connected') onConnection('connected');
-  }
+  }, [update]);
 
-  async function run(action: () => void | Promise<void>) {
+  const run = useCallback(async (action: () => void | Promise<void>) => {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
@@ -114,10 +115,65 @@ export function useLobby(origin: string) {
       inFlight.current = false;
       setBusy(false);
     }
-  }
+  }, []);
+
+  const recoverRoom = useCallback(() => {
+    const saved = readSavedRoom();
+    if (!saved || subscription.current) return;
+    void run(async () => {
+      setNotice('Checking your previous room…');
+      setCanRecover(false);
+      try {
+        if (saved.seat === 'guest') {
+          const session = await sdk.resumeGuest(saved);
+          attach(session, undefined, saved);
+          setNotice('Room restored. Mark ready once the connection returns.');
+        } else {
+          const previous = await sdk.resumeOwner(saved.roomId);
+          try { await previous.leave(); }
+          finally { previous.disconnect(); }
+          rememberRoom(null);
+          setSignedIn(true);
+          setNotice('Refreshing ended the previous match. Create a new room to play again.');
+        }
+      } catch (failure) {
+        setNotice('');
+        if (failure instanceof RoomsError && [401, 403, 404, 410].includes(failure.status)) {
+          rememberRoom(null);
+          setError('The previous room is unavailable. Sign in or use a new invite.');
+        } else {
+          setCanRecover(true);
+          setError('Could not recover the room. Retry or use a new invite.');
+        }
+      }
+    });
+  }, [attach, run, sdk]);
+
+  useEffect(() => {
+    suspending.current = false;
+    const restore = window.setTimeout(() => { if (!hasInvite) recoverRoom(); }, 0);
+    const disconnect = () => {
+      suspending.current = true;
+      subscription.current?.session.disconnect();
+    };
+    const show = (event: PageTransitionEvent) => {
+      suspending.current = false;
+      if (event.persisted) recoverRoom();
+    };
+    window.addEventListener('pagehide', disconnect);
+    window.addEventListener('pageshow', show);
+    return () => {
+      suspending.current = true;
+      window.clearTimeout(restore);
+      window.removeEventListener('pagehide', disconnect);
+      window.removeEventListener('pageshow', show);
+      subscription.current?.dispose();
+      subscription.current = undefined;
+    };
+  }, [hasInvite, recoverRoom]);
 
   return {
-    lobby, signedIn, busy, notice, error, setError, setNotice,
+    lobby, signedIn, busy, notice, error, setError, setNotice, canRecover, recoverRoom,
     login: (passphrase: string) => run(async () => {
       await sdk.login(passphrase);
       setSignedIn(true);
@@ -132,8 +188,8 @@ export function useLobby(origin: string) {
       attach(session, invitation);
     }),
     join: (code: string, clearCode: () => void) => run(async () => {
-      const { session } = await sdk.joinRoom(code);
-      attach(session);
+      const { session, access } = await sdk.joinRoom(code);
+      attach(session, undefined, access);
       clearCode();
     }),
     toggleReady: (session: RoomSession) => run(async () => {

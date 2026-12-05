@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createMatch, IDLE_INPUT } from '../src/game/engine';
+import { createMatch, IDLE_INPUT, type Input } from '../src/game/engine';
 import { BALL, MATCH, PITCH } from '../src/game/rules';
 import { OnlineMatch } from '../src/multiplayer/match';
 import { packFrame, packInput, PROTOCOL, readPacket, type FootballPacket } from '../src/multiplayer/protocol';
@@ -49,7 +49,9 @@ class Port implements Transport {
   }
 }
 
-function pair() {
+interface Profile { rttMs: number; jitterMs: number; lossPercent: number }
+
+function pair(profile?: Profile) {
   const room: Transport['room'] = {
     roomId: 'game-test', guestPresent: true, ownerReady: false, guestReady: false, allReady: false, expiresAtMs: 500_000,
   };
@@ -59,21 +61,60 @@ function pair() {
   const guest = new OnlineMatch(visitor, () => {});
   let now = 0;
   let deliverGuest = true;
+  let guestInput: Input = IDLE_INPUT;
+  const queued: Array<{ to: Port; at: number; packet: FootballPacket; delivery: 'reliable' | 'unreliable' }> = [];
+  const lastReliable = new Map<Port, number>();
+  let order = 0;
+  let unordered = 0;
+  let dropped = 0;
+  let peakQueued = 0;
+
+  function transfer(from: Port, to: Port) {
+    for (const { packet, delivery } of from.outgoing.splice(0)) {
+      if (!profile) {
+        to.receive(packet, delivery);
+        continue;
+      }
+      if (delivery === 'unreliable') {
+        unordered += 1;
+        if ((unordered * 53) % 100 < profile.lossPercent) {
+          dropped += 1;
+          continue;
+        }
+      }
+      order += 1;
+      const jitter = ((order * 37) % 101 / 50 - 1) * profile.jitterMs;
+      let at = now + profile.rttMs / 2 + jitter;
+      if (delivery === 'reliable') {
+        at = Math.max(at, (lastReliable.get(from) ?? 0) + 0.01);
+        lastReliable.set(from, at);
+      }
+      queued.push({ to, at, packet, delivery });
+      peakQueued = Math.max(peakQueued, queued.length);
+    }
+  }
 
   function advance(frames: number) {
     for (let index = 0; index < frames; index += 1) {
       now += 1000 / 60;
       host.frame(now, () => IDLE_INPUT);
-      guest.frame(now, () => IDLE_INPUT);
-      for (const { packet, delivery } of owner.outgoing.splice(0)) visitor.receive(packet, delivery);
-      if (deliverGuest) {
-        for (const { packet, delivery } of visitor.outgoing.splice(0)) owner.receive(packet, delivery);
-      } else visitor.outgoing.length = 0;
+      guest.frame(now, () => guestInput);
+      transfer(owner, visitor);
+      if (deliverGuest) transfer(visitor, owner);
+      else visitor.outgoing.length = 0;
+      queued.sort((a, b) => a.at - b.at);
+      while (queued.length && queued[0].at <= now) {
+        const { to, packet, delivery } = queued.shift()!;
+        to.receive(packet, delivery);
+      }
     }
   }
 
   return {
     owner, visitor, host, guest, room, advance,
+    now: () => now,
+    input(input: Input) { guestInput = input; },
+    traffic: () => ({ dropped, unordered, peakQueued }),
     play() { room.ownerReady = room.guestReady = room.allReady = true; advance(220); },
     dropGuestPackets() { deliverGuest = false; },
   };
@@ -98,6 +139,7 @@ describe('Football wire protocol', () => {
     expect(readPacket({ ...snapshot, frame: { ...frame, blue: [frame.blue[0]] } })).toBeNull();
     expect(readPacket({ ...snapshot, frame: { ...frame, active: [3, 0] } })).toBeNull();
     expect(readPacket({ ...snapshot, frame: { ...frame, clock: 99_999 } })).toBeNull();
+    expect(readPacket({ ...snapshot, frame: { ...frame, blue: new Array(1_000).fill(frame.blue[0]) } })).toBeNull();
   });
 });
 
@@ -251,5 +293,73 @@ describe('Rooms match synchronization', () => {
     fixture.advance(30);
     expect(fixture.guest.view().match?.phase).toBe('full-time');
     expect(match.phaseTicks).toBeLessThan(remaining);
+  });
+
+  it('neutralizes a held guest key and rejects pre-pause actions after a visibility change', () => {
+    const fixture = pair();
+    fixture.play();
+    fixture.input({ ...IDLE_INPUT, x: 1, shootHeld: true });
+    fixture.advance(10);
+    const old = fixture.visitor.sent.map(({ packet }) => packet).reverse().find((packet) => packet.t === 'input');
+    if (!old) throw new Error('Expected guest input');
+    const match = fixture.host.view().match!;
+    expect(match.players.red[0].vx).toBeGreaterThan(0);
+    fixture.input(IDLE_INPUT);
+    fixture.guest.releaseControls();
+    const neutral = fixture.visitor.sent.at(-1)?.packet;
+    expect(neutral).toMatchObject({ t: 'input', input: packInput(IDLE_INPUT) });
+    fixture.advance(4);
+    expect(match.controls.red.chargeTicks).toBe(0);
+
+    fixture.host.setVisible(false);
+    const frozen = match.clockTicks;
+    fixture.advance(120);
+    expect(fixture.guest.view()).toMatchObject({ waiting: false, match: { paused: true, clockTicks: frozen } });
+    fixture.host.setVisible(true);
+    fixture.dropGuestPackets();
+    fixture.owner.receive({ ...old, seq: 999, input: packInput({ ...IDLE_INPUT, switchPlayer: true, shootReleased: true }) });
+    fixture.advance(25);
+    expect(match.controls.red.index).toBe(0);
+    expect(match.clockTicks).toBeLessThan(frozen);
+    expect(fixture.guest.view().match?.paused).toBe(false);
+  });
+});
+
+describe('impaired transport', () => {
+  const profiles = [
+    { rttMs: 50, jitterMs: 10, lossPercent: 1 },
+    { rttMs: 100, jitterMs: 20, lossPercent: 2 },
+    { rttMs: 150, jitterMs: 35, lossPercent: 3 },
+  ];
+
+  it.each(profiles)('converges at $rttMs ms RTT, ±$jitterMs ms jitter and $lossPercent% snapshot loss', (profile) => {
+    const fixture = pair(profile);
+    fixture.play();
+    fixture.advance(100);
+    const host = fixture.host.view().match!;
+    expect(fixture.guest.view().match?.phase).toBe('playing');
+    const initial = fixture.guest.presentation(fixture.now())!.players.red[0].x;
+    const start = fixture.now();
+    let toVisible = Infinity;
+    fixture.input({ ...IDLE_INPUT, x: 1 });
+    for (let frame = 0; frame < 22; frame += 1) {
+      fixture.advance(1);
+      if (fixture.guest.presentation(fixture.now())!.players.red[0].x > initial + 0.05) toVisible = Math.min(toVisible, fixture.now() - start);
+    }
+    expect(toVisible).toBeLessThanOrEqual(34);
+    expect(host.players.red[0].x).toBeGreaterThan(initial);
+    fixture.input(IDLE_INPUT);
+    fixture.guest.releaseControls();
+    fixture.advance(260);
+    expect(fixture.guest.presentation(fixture.now())!.players.red[0].x).toBeCloseTo(host.players.red[0].x, 0);
+
+    host.clockTicks = 1;
+    Object.assign(host.ball, { x: PITCH.width + BALL.radius - 1, vx: BALL.speed });
+    fixture.advance(30);
+    expect(fixture.guest.view().match).toMatchObject({ phase: 'full-time', clockTicks: 0, score: { blue: 1, red: 0 } });
+    const traffic = fixture.traffic();
+    expect(traffic.peakQueued).toBeLessThan(20);
+    expect(traffic.dropped).toBeGreaterThan(0);
+    if (process.env.BACKYARD_NET_REPORT === '1') console.log(JSON.stringify({ ...profile, ...traffic, guestInputToPresentationMs: Math.round(toVisible * 10) / 10 }));
   });
 });

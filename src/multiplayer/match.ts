@@ -41,6 +41,7 @@ export class OnlineMatch {
   private epoch = '';
   private replaces: string | null = null;
   private running = false;
+  private hostHidden = false;
   private match: MatchState | null = null;
   private deadline: number | undefined;
   private waitForUnready = false;
@@ -94,7 +95,32 @@ export class OnlineMatch {
     return this.running && this.match?.phase === 'playing' && !this.match.paused && this.session.state === 'connected';
   }
 
-  clearPrediction() {
+  releaseControls() {
+    this.clearPrediction();
+    if (!this.host && this.canControl()) {
+      this.samples.push(IDLE_INPUT);
+      this.sendInput();
+    }
+  }
+
+  setVisible(visible: boolean) {
+    if (!visible) this.releaseControls();
+    if (!this.host || this.hostHidden === !visible) return;
+    this.hostHidden = !visible;
+    this.lastFrame = undefined;
+    this.accumulator = 0;
+    if (!this.running || !this.match) return;
+
+    this.clearPrediction();
+    this.input = IDLE_INPUT;
+    this.lastInputAt = -Infinity;
+    // Movement and shot events tied to the pre-pause tick must not cross the visibility pause.
+    this.playingFrom = this.tick + 1;
+    setPaused(this.match, !visible);
+    if (this.session.state === 'connected') this.broadcast();
+  }
+
+  private clearPrediction() {
     this.clearInput();
     // The next reliable input publishes neutral axes and discards any unsent action.
     this.samples = [];
@@ -130,6 +156,10 @@ export class OnlineMatch {
     }
     if (!this.running || !this.match) {
       this.accumulator = 0;
+      return;
+    }
+    if (this.host && this.match.paused) {
+      this.broadcast();
       return;
     }
 
@@ -279,7 +309,7 @@ export class OnlineMatch {
     if (packet.t === 'ack' && this.host && !this.running && this.session.room.allReady) {
       this.running = true;
       this.deadline = undefined;
-      setPaused(this.match, false);
+      setPaused(this.match, this.hostHidden);
       return;
     }
     if (packet.t === 'input' && this.host && this.canControl()) this.receiveInput(packet);
@@ -326,7 +356,7 @@ export class OnlineMatch {
     if (visible) this.correction = reconcilePosition(visible, this.predictedPlayer(match), this.now);
     this.match = match;
     this.deadline = undefined;
-    this.running = !match.paused;
+    this.running = true;
   }
 
   private sendInput() {
@@ -374,7 +404,8 @@ export class OnlineMatch {
     const status = `${match.phase}:${match.paused}:${match.phase === 'full-time' ? Math.ceil(match.phaseTicks / TICK_RATE) : ''}`;
     const critical = this.lastStatus !== status;
     const unordered = this.session.deliveryModes.has('unreliable');
-    if (!critical && (match.phase === 'full-time' || this.now - this.lastStateAt < 1000 / (unordered ? SNAPSHOT_HZ : RELIABLE_SNAPSHOT_HZ) - 0.8)) return;
+    if (!critical && (match.paused || match.phase === 'full-time'
+      || this.now - this.lastStateAt < 1000 / (unordered ? SNAPSHOT_HZ : RELIABLE_SNAPSHOT_HZ) - 0.8)) return;
     const seq = this.stateSeq + 1;
     if (this.send({ v: PROTOCOL, t: 'state', epoch: this.epoch, seq, tick: this.tick, ack: this.appliedInput, frame: packFrame(match) },
       critical || !unordered ? 'reliable' : 'unreliable')) {

@@ -34,11 +34,12 @@ export function OnlineRoom({ session, room, connection, path, ping, children, bu
   const side = session.seat === 'owner' ? 'blue' : 'red';
   const ready = side === 'blue' ? room.ownerReady : room.guestReady;
   const read = useCallback((now: number) => game.current?.presentation(now) ?? null, []);
-  const clear = useCallback(() => game.current?.clearPrediction(), []);
+  const clear = useCallback(() => game.current?.releaseControls(), []);
 
   useEffect(() => {
     const online = new OnlineMatch(session, keyboard.clear);
     game.current = online;
+    online.setVisible(!document.hidden);
     const sample = () => keyboard.sample().blue;
     let frameId = 0;
     const onFrame = (timestamp: number) => {
@@ -51,7 +52,7 @@ export function OnlineRoom({ session, room, connection, path, ping, children, bu
     };
     frameId = requestAnimationFrame(onFrame);
     window.addEventListener('blur', clear);
-    const onVisibility = () => { if (document.hidden) clear(); };
+    const onVisibility = () => online.setVisible(!document.hidden);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       cancelAnimationFrame(frameId);
@@ -82,6 +83,7 @@ export function OnlineRoom({ session, room, connection, path, ping, children, bu
   }
 
   const waiting = screen.waiting;
+  const hiddenPause = screen.hud.paused && !waiting;
   const waitTitle = connection !== 'connected' ? 'Connection interrupted'
     : !room.allReady ? 'Waiting to resume' : 'Synchronizing match';
   return (
@@ -94,7 +96,7 @@ export function OnlineRoom({ session, room, connection, path, ping, children, bu
         </div>
         <button type="button" className="secondary" disabled={busy} onClick={onLeave}>Leave room</button>
       </div>}
-      overlayTitle={waiting ? waitTitle : phaseText(screen.hud)}
+      overlayTitle={waiting ? waitTitle : hiddenPause ? 'Host tab paused' : phaseText(screen.hud)}
       overlayActions={waiting ? <>
         <p className="overlay-detail">{connection !== 'connected' ? 'The match clock is paused while the connection recovers.'
           : !room.allReady ? ready ? 'Waiting for the other player to mark ready.' : 'Mark ready to continue from the current score.'
@@ -102,7 +104,7 @@ export function OnlineRoom({ session, room, connection, path, ping, children, bu
         {connection === 'connected' && !room.allReady && !ready && <button ref={overlayButton} type="button" disabled={busy} onClick={onReady}>Mark ready</button>}
         {(connection === 'failed' || connection === 'disconnected') && <button ref={overlayButton} type="button" disabled={busy} onClick={onReconnect}>Reconnect</button>}
         {error && <p className="error" role="alert">{error}</p>}
-      </> : screen.hud.phase === 'full-time' ? (
+      </> : hiddenPause ? <p className="overlay-detail">Play resumes when the host returns to the game tab.</p> : screen.hud.phase === 'full-time' ? (
         <p className="rematch-countdown">Next match in <output role="timer" aria-label="Next match countdown">{Math.max(1, screen.hud.countdown)}s</output></p>
       ) : undefined}
       onKeyDown={onKeyDown} onKeyUp={keyboard.release} onBlur={clear}
