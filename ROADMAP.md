@@ -7,6 +7,6 @@
 | 3. Real-time two-peer gameplay | Host-authoritative 3-a-side match over Rooms, including validated inputs, snapshots, and resynchronization. See the [Stage 3 report](docs/stages/stage-03-report.md). |
 | 4. Complete game experience | Smooth guest rendering and polish the invite-to-match flow, HUD, result screen, rematch, accessibility, and cleanup. See the [Stage 4 report](docs/stages/stage-04-report.md). |
 | 5. Reliability, performance, and security | Exercise network impairment, connection recovery, browser compatibility, and resource limits. See the [Stage 5 report](docs/stages/stage-05-report.md). |
-| 6. Fresh-fork deployment and V1 release | Verify deployment and a complete hosted match from a fresh fork, including separate networks and actual relay evidence. |
+| 6. Fresh-fork deployment and V1 release | Document the live deployment and verify a full match from a fresh fork, including separate-network and relay evidence. See the [Stage 6 report](docs/stages/stage-06-report.md). |
 
 Each stage requires owner approval. The [project specification](FOOTBALL_CONTEXT.md#10-stage-wise-development-roadmap) defines the full stage scope and acceptance criteria.
