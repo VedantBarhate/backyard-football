@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Invite, RoomSession, RoomView } from 'backyard-connect/rooms';
+import type { PeerPath } from './connection-status';
 import { createFootballRooms, describeRoomError, roomErrorMessage } from './rooms';
 
 type Connection = RoomSession['state'];
-type IcePath = NonNullable<Awaited<ReturnType<RoomSession['getIcePath']>>>;
+const CONNECTION_REFRESH_MS = 5_000;
 
 interface Lobby {
   session: RoomSession;
   room: RoomView;
   connection: Connection;
   invitation?: Invite;
-  path?: IcePath;
+  path?: PeerPath;
   ping?: number;
   received: string[];
 }
@@ -41,9 +42,29 @@ export function useLobby(origin: string) {
 
   function attach(session: RoomSession, invitation?: Invite) {
     subscription.current?.dispose();
+    let generation = 0;
+    let refresh: number | undefined;
 
-    const onConnection = async (connection: Connection) => {
+    function watchConnection(current: number) {
+      let sampling = false;
+      async function sample() {
+        if (sampling || session.state !== 'connected') return;
+        sampling = true;
+        const [path, ping] = await Promise.all([
+          session.getIcePath().catch(() => undefined),
+          session.ping(1800).catch(() => undefined),
+        ]);
+        sampling = false;
+        if (current === generation && session.state === 'connected') update(session, { path, ping });
+      }
+      void sample();
+      refresh = window.setInterval(() => { void sample(); }, CONNECTION_REFRESH_MS);
+    }
+
+    const onConnection = (connection: Connection) => {
       if (subscription.current?.session !== session) return;
+      generation += 1;
+      window.clearInterval(refresh);
       if (connection === 'closed') {
         subscription.current.dispose();
         subscription.current = undefined;
@@ -51,15 +72,12 @@ export function useLobby(origin: string) {
         return;
       }
       update(session, { connection, path: undefined, ping: undefined });
-      if (connection === 'connected') {
-        const path = await session.getIcePath().catch(() => undefined);
-        if (session.state === 'connected') update(session, { path });
-      }
+      if (connection === 'connected') watchConnection(generation);
     };
 
     const unsubscribe = [
       session.onRoomChange((room) => update(session, { room })),
-      session.onStateChange((state) => { void onConnection(state); }),
+      session.onStateChange(onConnection),
       session.onError(({ message }) => setError(describeRoomError(message, 'The peer connection had a problem. Try reconnecting.'))),
       session.onMessage((message) => {
         if (message.kind !== 'text') return;
@@ -72,12 +90,14 @@ export function useLobby(origin: string) {
     subscription.current = {
       session,
       dispose: () => {
+        generation += 1;
+        window.clearInterval(refresh);
         for (const stop of unsubscribe) stop();
         session.disconnect();
       },
     };
     setLobby({ session, invitation, room: session.room, connection: session.state, received: [] });
-    if (session.state === 'connected') void onConnection('connected');
+    if (session.state === 'connected') onConnection('connected');
   }
 
   async function run(action: () => void | Promise<void>) {

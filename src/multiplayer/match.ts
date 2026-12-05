@@ -1,6 +1,7 @@
 import type { RoomSession } from 'backyard-connect/rooms';
 import { createMatch, IDLE_INPUT, predictMovement, setPaused, stepMatch, type Input, type MatchState } from '../game/engine';
 import { MATCH, TICK_RATE, TICK_SECONDS } from '../game/rules';
+import { correctedPosition, reconcilePosition, SnapshotPlayback, type PositionCorrection } from './playback';
 import {
   INPUT_HZ, INPUT_TTL_MS, MAX_ACTION_AGE, MAX_INPUT_AGE, PROTOCOL, RELIABLE_SNAPSHOT_HZ, SNAPSHOT_HZ,
   packFrame, packInput, readPacket, unpackFrame, unpackInput, type FootballPacket,
@@ -9,12 +10,12 @@ import {
 type Transport = Pick<RoomSession, 'seat' | 'room' | 'state' | 'deliveryModes' | 'send' | 'onMessage' | 'onStateChange'>;
 type StatePacket = Extract<FootballPacket, { t: 'state' }>;
 type Prediction = { seq: number; samples: Input[] };
-type Sample = { receivedAt: number; state: MatchState };
 const RECONNECT_MS = 30_000;
 const CONTROL_INTERVAL = 250;
 const HANDSHAKE_NOTICE_MS = 8_000;
 const STEP_MS = TICK_SECONDS * 1000;
-const PREDICTION_PACKETS = 5;
+const PREDICTION_PACKETS = 12;
+const PREDICTION_TICKS = 18;
 const ACTION_TTL_MS = 150;
 
 export interface OnlineView {
@@ -65,8 +66,8 @@ export class OnlineMatch {
   private lastInputAttempt = -Infinity;
   private unsentActions: { input: Input; expires: number } | undefined;
   private predictions: Prediction[] = [];
-  private previous: Sample | undefined;
-  private latest: Sample | undefined;
+  private playback = new SnapshotPlayback();
+  private correction: PositionCorrection | undefined;
   private unsubscribe: (() => void)[];
 
   constructor(private session: Transport, private clearInput: () => void) {
@@ -99,6 +100,7 @@ export class OnlineMatch {
     this.samples = [];
     this.predictions = [];
     this.unsentActions = undefined;
+    this.correction = undefined;
   }
 
   frame(now: number, sample: () => Input) {
@@ -153,25 +155,24 @@ export class OnlineMatch {
   }
 
   presentation(now: number): MatchState | null {
-    if (this.host || !this.running || !this.latest || !this.previous) return this.match;
-    const after = this.latest.state;
-    if (after.phase !== 'playing' || after.paused) return after;
-    const before = this.previous.state;
-    const period = Math.max(30, Math.min(100, this.latest.receivedAt - this.previous.receivedAt));
-    const alpha = Math.max(0, Math.min(1, (now - this.latest.receivedAt) / period));
-    const red = after.players.red.map((player, index) => blendPose(before.players.red[index], player, alpha));
-    const index = after.controls.red.index;
-    const pending = this.predictions.flatMap(({ samples }) => samples).concat(this.samples);
-    if (pending.length) {
-      const predicted = { ...after.players.red[index] };
-      for (const input of pending.slice(-12)) predictMovement(predicted, input);
-      red[index] = predicted;
-    }
+    const match = this.match;
+    if (this.host || !this.running || match?.phase !== 'playing' || match.paused) return match;
+
+    const { from, to, alpha } = this.playback.sample(now) ?? { from: match, to: match, alpha: 0 };
+    const red = to.players.red.map((player, index) => blendPose(from.players.red[index], player, alpha));
+    red[match.controls.red.index] = correctedPosition(this.predictedPlayer(match), this.correction, now);
     return {
-      ...after,
-      players: { blue: after.players.blue.map((player, index) => blendPose(before.players.blue[index], player, alpha)), red },
-      ball: blendPose(before.ball, after.ball, alpha),
+      ...match,
+      players: { blue: to.players.blue.map((player, index) => blendPose(from.players.blue[index], player, alpha)), red },
+      ball: blendPose(from.ball, to.ball, alpha),
     };
+  }
+
+  private predictedPlayer(match: MatchState) {
+    const player = { ...match.players.red[match.controls.red.index] };
+    const pending = this.predictions.flatMap(({ samples }) => samples).concat(this.samples);
+    for (const input of pending.slice(-PREDICTION_TICKS)) predictMovement(player, input);
+    return player;
   }
 
   private send(packet: FootballPacket, delivery: 'reliable' | 'unreliable' = 'reliable') {
@@ -197,8 +198,7 @@ export class OnlineMatch {
     this.inputWindow = this.now;
     this.inputsInWindow = 0;
     this.input = IDLE_INPUT;
-    this.previous = undefined;
-    this.latest = undefined;
+    this.playback.clear();
     this.lastInputAttempt = -Infinity;
     this.nextSync = this.now;
     this.clearPrediction();
@@ -269,7 +269,6 @@ export class OnlineMatch {
         this.epoch = packet.epoch;
         this.tick = packet.tick;
         this.match = unpackFrame(packet.frame);
-        this.latest = { receivedAt: this.now, state: this.match };
         this.deadline ??= this.now + RECONNECT_MS;
         this.notice = '';
       }
@@ -310,12 +309,21 @@ export class OnlineMatch {
     this.stateSeq = packet.seq;
     this.tick = packet.tick;
     const match = unpackFrame(packet.frame);
-    const last = this.latest?.state;
-    if (!last || last.phase !== match.phase || last.paused !== match.paused) this.clearPrediction();
-    else if (last.controls.red.index !== match.controls.red.index) this.predictions = [];
+    const last = this.match;
+    const samePhase = last?.phase === match.phase && last.paused === match.paused;
+    const samePlayer = samePhase && last.controls.red.index === match.controls.red.index;
+    const visible = samePlayer && match.phase === 'playing' && !match.paused
+      ? correctedPosition(this.predictedPlayer(last), this.correction, this.now) : undefined;
+    if (!samePhase) {
+      this.clearPrediction();
+      this.playback.clear();
+    } else if (!samePlayer) {
+      this.predictions = [];
+      this.correction = undefined;
+    }
     this.predictions = this.predictions.filter(({ seq }) => seq > packet.ack);
-    this.previous = last?.phase === match.phase && last.paused === match.paused ? this.latest : undefined;
-    this.latest = { receivedAt: this.now, state: match };
+    if (match.phase === 'playing' && !match.paused) this.playback.push(packet.tick, this.now, match);
+    if (visible) this.correction = reconcilePosition(visible, this.predictedPlayer(match), this.now);
     this.match = match;
     this.deadline = undefined;
     this.running = !match.paused;

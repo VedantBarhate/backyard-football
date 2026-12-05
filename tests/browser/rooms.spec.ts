@@ -24,6 +24,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => { await server?.close(); });
 
 async function send(page: Page, message: string) {
+  if (!(await page.getByLabel('Test message').isVisible())) await page.getByText('Test messages', { exact: true }).click();
   await page.getByLabel('Test message').fill(message);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
 }
@@ -67,6 +68,7 @@ test('a private Rooms lobby admits two players and exchanges peer data', async (
 
     await host.getByRole('button', { name: 'Mark ready' }).click();
     await expect(host.getByRole('button', { name: 'Mark unready' })).toBeVisible();
+    await expect(host.getByRole('status', { name: 'Lobby next step' })).toHaveText('Waiting for the other player to mark ready.');
     await expect(host.getByLabel('Football pitch')).toHaveCount(0);
 
     await send(host, 'Hello from the host');
@@ -97,8 +99,35 @@ test('the lobby shows a useful error for an invalid invitation', async ({ page }
   await expect(page.getByRole('alert')).toHaveText('That invitation is invalid or has expired.');
 });
 
-test('a 3-a-side Rooms match syncs a guest goal, reconnect, and automatic rematch', async ({ browser }) => {
-  test.setTimeout(120_000);
+test('the host can replace an expired invite from the lobby', async ({ page }) => {
+  await page.clock.install({ time: new Date() });
+  await page.goto(baseURL);
+  await page.getByLabel('Owner passphrase').fill(passphrase);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('button', { name: 'Create room' }).click();
+  const link = page.getByLabel('Invite link');
+  const original = await link.inputValue();
+  await page.clock.fastForward(301_000);
+  await expect(page.getByText('This link expired. Generate a new one to invite your friend.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Copy link' })).toBeDisabled();
+  await page.clock.setSystemTime(new Date());
+  await page.getByRole('button', { name: 'Generate new link' }).click();
+  await expect(link).not.toHaveValue(original);
+  await expect(page.getByRole('button', { name: 'Copy link' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Leave room' }).click();
+});
+
+async function advanceToResult(host: Page, result: string) {
+  const [minutes, seconds] = (await host.getByLabel('Match time').innerText()).split(':').map(Number);
+  await host.clock.runFor((minutes * 60 + seconds - 1) * 1000);
+  await expect.poll(async () => {
+    await host.clock.runFor(100);
+    return host.getByText(result, { exact: true }).count();
+  }, { intervals: [50] }).toBe(1);
+}
+
+test('a Rooms match supports keyboard entry, reconnect, repeated rematches, leaving and rejoining', async ({ browser }) => {
+  test.setTimeout(155_000);
   const hostContext = await browser.newContext();
   const guestContext = await browser.newContext();
   try {
@@ -120,12 +149,18 @@ test('a 3-a-side Rooms match syncs a guest goal, reconnect, and automatic rematc
     await host.getByRole('button', { name: 'Sign in' }).click();
     await host.getByRole('button', { name: 'Create room' }).click();
     await guest.goto(await host.getByLabel('Invite link').inputValue());
-    await guest.getByRole('button', { name: 'Join room' }).click();
+    const join = guest.getByRole('button', { name: 'Join room' });
+    await expect(join).toBeFocused();
+    await join.press('Enter');
     await Promise.all([host, guest].map((page) => expect(page.getByRole('status', { name: 'Peer connection' })).toHaveText('Connected')));
     await host.getByRole('button', { name: 'Mark ready' }).click();
     await expect(host.getByLabel('Football pitch')).toHaveCount(0);
     await guest.getByRole('button', { name: 'Mark ready' }).click();
     await Promise.all([host, guest].map((page) => expect(page.getByLabel('Football pitch')).toBeVisible()));
+    await expect(guest.getByLabel('Football pitch')).toBeFocused();
+    await expect(guest.getByRole('status', { name: 'Match connection' })).toHaveText('Connected');
+    await expect(guest.getByLabel('Connection path')).toHaveText('Direct WebRTC');
+    await expect(guest.getByLabel('Round-trip time')).toHaveText(/^\d+\.\d ms$/);
     await expect(host.getByLabel('Match time')).not.toHaveText('3:00');
     await host.getByLabel('Football pitch').click();
     await host.keyboard.down('w');
@@ -163,12 +198,7 @@ test('a 3-a-side Rooms match syncs a guest goal, reconnect, and automatic rematc
     await Promise.all([host, guest].map((page) => expect(page.getByLabel('Red score')).toHaveText('1')));
 
     await host.clock.pauseAt(new Date(await host.evaluate(() => Date.now()) + 500));
-    const [minutes, seconds] = (await host.getByLabel('Match time').innerText()).split(':').map(Number);
-    await host.clock.runFor((minutes * 60 + seconds - 1) * 1000);
-    await expect.poll(async () => {
-      await host.clock.runFor(100);
-      return host.getByText('Red wins', { exact: true }).count();
-    }, { intervals: [50] }).toBe(1);
+    await advanceToResult(host, 'Red wins');
     for (const page of [host, guest]) {
       await expect(page.getByText('Red wins', { exact: true })).toBeVisible();
       await expect(page.getByLabel('Match time')).toHaveText('0:00');
@@ -191,6 +221,42 @@ test('a 3-a-side Rooms match syncs a guest goal, reconnect, and automatic rematc
       await expect(page.getByLabel('Red score')).toHaveText('0');
       await expect(page.getByLabel('Match time')).toHaveText(/^2:\d\d$/);
     }
+
+    await guest.setViewportSize({ width: 390, height: 820 });
+    const pitch = guest.getByLabel('Football pitch');
+    await expect(pitch).toBeVisible();
+    const size = await pitch.boundingBox();
+    expect(size!.width / size!.height).toBeCloseTo(1032 / 612, 2);
+    expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
+    await advanceToResult(host, 'Draw');
+    await expect(guest.getByText('Draw', { exact: true })).toBeVisible();
+    await expect(guest.getByLabel('Next match countdown')).toHaveText('5s');
+    await host.clock.runFor(5150);
+    await expect.poll(async () => {
+      await host.clock.runFor(100);
+      return guest.getByLabel('Match time').innerText();
+    }, { intervals: [50] }).toBe('3:00');
+
+    await guest.getByRole('button', { name: 'Leave room' }).click();
+    await expect(guest.getByRole('heading', { name: 'Join a room' })).toBeVisible();
+    await expect.poll(async () => {
+      await host.clock.runFor(300);
+      return host.getByText('The other player left the match.').count();
+    }, { intervals: [50] }).toBe(1);
+    await expect(host.getByLabel('Football pitch')).toHaveCount(0);
+    await host.getByRole('button', { name: 'Generate new link' }).click();
+    await expect(host.getByText('New invite link ready to share.')).toBeVisible();
+    const fresh = await host.getByLabel('Invite link').inputValue();
+    await guest.goto(fresh);
+    await expect(join).toBeFocused();
+    expect(new URL(guest.url()).hash).toBe('');
+    await join.press('Enter');
+    await expect(guest.getByRole('heading', { name: 'Room lobby' })).toBeVisible();
+    await expect(guest.getByLabel('Football pitch')).toHaveCount(0);
+    await guest.getByRole('button', { name: 'Leave room' }).click();
+    await host.getByRole('button', { name: 'Leave room' }).click();
+    await expect(host.getByRole('button', { name: 'Create room' })).toBeVisible();
   } finally {
     await Promise.all([hostContext.close(), guestContext.close()]);
   }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { RoomSession } from 'backyard-connect/rooms';
+import { PeerStats, PeerStatus, type PeerPath } from '../connection-status';
 import { createKeyboard } from '../game/keyboard';
 import { MatchScreen, phaseText, readHud, sameHud } from '../game/match-screen';
 import { OnlineMatch } from './match';
@@ -8,6 +9,8 @@ interface OnlineRoomProps {
   session: RoomSession;
   room: RoomSession['room'];
   connection: RoomSession['state'];
+  path: PeerPath;
+  ping?: number;
   children: ReactNode;
   busy: boolean;
   error: string;
@@ -22,12 +25,14 @@ interface Screen {
   notice: string;
 }
 
-export function OnlineRoom({ session, room, connection, children, busy, error, onReady, onReconnect, onLeave }: OnlineRoomProps) {
+export function OnlineRoom({ session, room, connection, path, ping, children, busy, error, onReady, onReconnect, onLeave }: OnlineRoomProps) {
   const [keyboard] = useState(() => createKeyboard('blue'));
   const [screen, setScreen] = useState<Screen>({ hud: null, waiting: true, notice: '' });
   const game = useRef<OnlineMatch | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const overlayButton = useRef<HTMLButtonElement>(null);
   const side = session.seat === 'owner' ? 'blue' : 'red';
+  const ready = side === 'blue' ? room.ownerReady : room.guestReady;
   const read = useCallback((now: number) => game.current?.presentation(now) ?? null, []);
   const clear = useCallback(() => game.current?.clearPrediction(), []);
 
@@ -62,6 +67,10 @@ export function OnlineRoom({ session, room, connection, children, busy, error, o
     if (onPitch && !screen.waiting) canvas.current?.focus();
   }, [onPitch, screen.waiting]);
 
+  useEffect(() => {
+    if (screen.waiting && !busy) overlayButton.current?.focus();
+  }, [busy, connection, ready, screen.waiting]);
+
   if (!screen.hud) {
     return <>{screen.notice && <p className="room-match-alert" role="alert">{screen.notice}</p>}{children}</>;
   }
@@ -72,21 +81,29 @@ export function OnlineRoom({ session, room, connection, children, busy, error, o
     if (game.current?.canControl()) keyboard.press(event.code, event.repeat);
   }
 
-  const ready = side === 'blue' ? room.ownerReady : room.guestReady;
   const waiting = screen.waiting;
   const waitTitle = connection !== 'connected' ? 'Connection interrupted'
     : !room.allReady ? 'Waiting to resume' : 'Synchronizing match';
   return (
     <MatchScreen
       hud={screen.hud} read={read} canvas={canvas} side={side}
-      headerAction={<button type="button" className="secondary" disabled={busy} onClick={onLeave}>Leave room</button>}
+      headerAction={<div className="match-actions">
+        <div className="match-connection" aria-label="Connection diagnostics">
+          <PeerStatus state={connection} label="Match connection" />
+          {connection === 'connected' && <span className="match-path"><PeerStats path={path} ping={ping} /></span>}
+        </div>
+        <button type="button" className="secondary" disabled={busy} onClick={onLeave}>Leave room</button>
+      </div>}
       overlayTitle={waiting ? waitTitle : phaseText(screen.hud)}
       overlayActions={waiting ? <>
-        {connection === 'connected' && !room.allReady && <button type="button" disabled={busy || ready} onClick={onReady}>{ready ? 'Ready' : 'Mark ready'}</button>}
-        {(connection === 'failed' || connection === 'disconnected') && <button type="button" disabled={busy} onClick={onReconnect}>Reconnect</button>}
+        <p className="overlay-detail">{connection !== 'connected' ? 'The match clock is paused while the connection recovers.'
+          : !room.allReady ? ready ? 'Waiting for the other player to mark ready.' : 'Mark ready to continue from the current score.'
+            : 'Waiting for both players to receive the match state.'}</p>
+        {connection === 'connected' && !room.allReady && !ready && <button ref={overlayButton} type="button" disabled={busy} onClick={onReady}>Mark ready</button>}
+        {(connection === 'failed' || connection === 'disconnected') && <button ref={overlayButton} type="button" disabled={busy} onClick={onReconnect}>Reconnect</button>}
         {error && <p className="error" role="alert">{error}</p>}
       </> : screen.hud.phase === 'full-time' ? (
-        <p>Next match in <output role="timer" aria-label="Next match countdown">{Math.max(1, screen.hud.countdown)}s</output></p>
+        <p className="rematch-countdown">Next match in <output role="timer" aria-label="Next match countdown">{Math.max(1, screen.hud.countdown)}s</output></p>
       ) : undefined}
       onKeyDown={onKeyDown} onKeyUp={keyboard.release} onBlur={clear}
     />

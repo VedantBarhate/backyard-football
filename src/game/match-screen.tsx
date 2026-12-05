@@ -21,7 +21,7 @@ export function sameHud(a: Hud, b: Hud) {
 export function phaseText(hud: Hud): string | null {
   if (hud.phase === 'full-time') return hud.winner === 'draw' ? 'Draw' : hud.winner === 'blue' ? 'Blue wins' : 'Red wins';
   if (hud.phase === 'goal') return hud.lastGoal === 'blue' ? 'Blue scores' : 'Red scores';
-  if (hud.phase === 'countdown') return String(hud.countdown);
+  if (hud.phase === 'countdown') return `Kickoff in ${hud.countdown}`;
   return null;
 }
 
@@ -97,9 +97,9 @@ export function MatchScreen({ hud, side, headerAction, overlayTitle, overlayActi
         {headerAction}
       </header>
       <section className="game-score" aria-label="Scoreboard">
-        <div className="game-team game-blue"><output className="game-team-number" aria-label="Blue active player">{hud.blueActive}</output><span>Blue</span><output aria-label="Blue score">{hud.blue}</output></div>
+        <div className="game-team game-blue"><output className="game-team-number" aria-label="Blue active player">{hud.blueActive}</output><span className="game-team-name">Blue{side === 'blue' && <small>You</small>}</span><output aria-label="Blue score">{hud.blue}</output></div>
         <div className="game-match-time"><time aria-label="Match time">{time}</time>{hud.phase === 'full-time' && <span>Full time</span>}</div>
-        <div className="game-team game-red"><output aria-label="Red score">{hud.red}</output><span>Red</span><output className="game-team-number" aria-label="Red active player">{hud.redActive}</output></div>
+        <div className="game-team game-red"><output aria-label="Red score">{hud.red}</output><span className="game-team-name">Red{side === 'red' && <small>You</small>}</span><output className="game-team-number" aria-label="Red active player">{hud.redActive}</output></div>
       </section>
       <div className="game-board">
         <canvas

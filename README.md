@@ -8,7 +8,7 @@ Backyard Football is a private 3-a-side browser game with one human per team. Ba
 2. Connect an Upstash Redis database to the project through Vercel Marketplace. Check that `KV_REST_API_URL` and `KV_REST_API_TOKEN` are available to Production. For an existing Upstash database, enter the REST URL and read-write REST token as `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` instead. Use the database's primary REST endpoint. [Upstash on Vercel Marketplace](https://vercel.com/marketplace/upstash/upstash-kv)
 3. Use a password manager to generate and save a unique owner passphrase of at least 12 characters. Set `BACKYARD_OWNER_PASSPHRASE` as a server-side Production variable. Leave Vercel system environment variables enabled so the SDK can use your stable production domain and project ID. [Vercel system environment variables](https://vercel.com/docs/environment-variables/system-environment-variables)
 4. Deploy or redeploy after saving the settings. Open the stable production HTTPS domain. Sign in with the passphrase, create a room, and copy the invite link to send to a friend.
-5. Your friend opens the link on the same site and selects **Join room**. Once connected, both players select **Mark ready**. The kickoff countdown starts after the browsers confirm they can exchange game data. The host plays Blue and the guest plays Red. Both use **WASD** to move, **Q** to switch, and **Space** to shoot. You can run the lobby's **Connection test** before marking ready.
+5. Your friend opens the link on the same site and selects **Join room**. Once connected, both players select **Mark ready**. The kickoff countdown starts after the browsers confirm they can exchange game data. The host plays Blue and the guest plays Red. Both use **WASD** to move, **Q** to switch, and **Space** to shoot. Connection path and ping appear in the lobby and the match. The lobby also offers an optional test message.
 
 At full time, both players see the result and a five-second countdown. The room starts a fresh match automatically while both players stay connected. Select **Leave room** whenever you want to stop.
 
@@ -31,7 +31,7 @@ Set values in the Vercel dashboard and redeploy after changing them. Configure e
 
 The app uses the public Google STUN endpoint on HTTPS deployments. A compatible network path may connect directly. For restrictive networks, configure a relay supported by the pinned SDK and test it with your guest. The SDK supplies temporary relay credentials to authorized room seats. Check your provider's current terms and quotas before using it. [Pinned Rooms SDK guide](https://github.com/VedantBarhate/backyard-connect/blob/v0.1.0-alpha.0/docs/sdk.md#managed-turn)
 
-If the invite expires, the host can generate a new one while the guest seat is open. If the room fails to connect, check that both browsers use the configured domain, then try **Reconnect**. For **Rooms is unavailable**, check the Production environment settings and redeploy.
+If the invite expires, select **Generate new link** while the guest seat is open. Your friend can open the replacement in the same tab after leaving their old room. If the room fails to connect, check that both browsers use the configured domain, then try **Reconnect**. For **Rooms is unavailable**, check the Production environment settings and redeploy.
 
 If the peer connection drops mid-match, keep both browser pages open. Select **Reconnect** when it appears and mark both players ready again if prompted. A recovered connection continues from the host's paused score, positions, and clock. If the match times out or the host closes the page, start a fresh match.
 
@@ -76,4 +76,4 @@ pnpm test:browser
 
 `pnpm check` runs lint, type checking, Vitest, and the production build. Playwright starts its own local server on an available port with an ephemeral test passphrase. To use an installed Chrome channel, set `BACKYARD_BROWSER_CHANNEL=chrome`. Local checks require no Redis or TURN configuration.
 
-See the [project specification](FOOTBALL_CONTEXT.md), [roadmap](ROADMAP.md), and [Stage 3 verification report](docs/stages/stage-03-report.md).
+See the [project specification](FOOTBALL_CONTEXT.md), [roadmap](ROADMAP.md), and [Stage 4 verification report](docs/stages/stage-04-report.md).
