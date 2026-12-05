@@ -1,6 +1,6 @@
 # Backyard Football
 
-Backyard Football is a private 1v1 browser football project. Stage 1 provides the Rooms lobby. You can deploy it, invite a friend, mark ready, exchange test messages, and check WebRTC ping. Football gameplay comes in later stages.
+Backyard Football is a private 1v1 browser football project. The deployed Rooms lobby supports invites, readiness, test messages, and WebRTC ping. The Stage 2 match is available in a local development harness.
 
 ## Fork → Configure → Deploy → Invite → Play
 
@@ -33,7 +33,29 @@ If the invite expires, the host can generate a new one while the guest seat is o
 
 ## Local development
 
-Use Node.js 24 and pnpm 10.28.2. Copy `.env.example` to `.env.local` and fill in `BACKYARD_OWNER_PASSPHRASE`. Local development uses a loopback Rooms handler and an in-memory store. Rooms reset when the local server restarts.
+Use Node.js 24 and pnpm 10.28.2.
+
+### Local football match
+
+```sh
+pnpm install --frozen-lockfile
+pnpm dev:game
+```
+
+Open `http://127.0.0.1:4173` on a desktop browser, choose **1-a-side** or **3-a-side**, and select **Kick off**. One human controls each side using the shared keyboard. The harness runs without a Rooms server or owner passphrase.
+
+| Team | Move | Shoot | Switch in 3-a-side |
+| --- | --- | --- | --- |
+| Blue | WASD | Space | Q |
+| Red | Arrow keys | Enter | Right Shift |
+
+In 3-a-side, the ring and scoreboard show the active footballer. Control moves to a substantially closer teammate as the ball moves. A manual switch cycles through teammates and holds your choice briefly. Inactive teammates stay on the pitch and can block the ball. Tap shoot for a quick kick, or hold it until the meter fills and release for more power. The active player must be within kicking range when you release.
+
+Press **Esc** or select **Pause** to pause. Moving away from the browser window also pauses the match. The match runs for three minutes of play. The clock stops during kickoff countdowns, goal resets, and pauses. The final score determines a winner or draw.
+
+### Rooms lobby
+
+Copy `.env.example` to `.env.local` and fill in `BACKYARD_OWNER_PASSPHRASE`. The local Rooms lobby uses a loopback handler and an in-memory store. Rooms reset when the local server restarts.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -50,4 +72,4 @@ pnpm test:browser
 
 `pnpm check` runs lint, type checking, Vitest, and the production build. Playwright starts its own local server on an available port with an ephemeral test passphrase. To use an installed Chrome channel, set `BACKYARD_BROWSER_CHANNEL=chrome`. Local checks require no Redis or TURN configuration.
 
-See the [project specification](FOOTBALL_CONTEXT.md), [roadmap](ROADMAP.md), and [Stage 1 verification report](docs/stages/stage-01-report.md).
+See the [project specification](FOOTBALL_CONTEXT.md), [roadmap](ROADMAP.md), [Stage 1 verification report](docs/stages/stage-01-report.md), and [Stage 2 verification report](docs/stages/stage-02-report.md).

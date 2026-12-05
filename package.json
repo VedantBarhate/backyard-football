@@ -9,6 +9,7 @@
   "packageManager": "pnpm@10.28.2",
   "scripts": {
     "dev": "node --env-file-if-exists=.env.local node_modules/vite/bin/vite.js",
+    "dev:game": "vite --mode local-match",
     "build": "vite build",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",

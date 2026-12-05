@@ -3,7 +3,7 @@
 | Stage | Deliverable |
 | --- | --- |
 | 1. Foundation and deployment baseline | Independent Rooms lobby, pinned SDK, reproducible build, and Vercel configuration. See the [Stage 1 report](docs/stages/stage-01-report.md). |
-| 2. Standalone football engine | Local fixed-step simulation, pitch, controls, scoring, timer, and result. |
+| 2. Standalone football engine | Local fixed-step simulation, pitch, controls, scoring, timer, and result. See the [Stage 2 report](docs/stages/stage-02-report.md). |
 | 3. Real-time two-peer gameplay | Host-authoritative match over Rooms, including validated inputs, snapshots, and resynchronization. |
 | 4. Complete game experience | Polish the invite-to-match flow, HUD, result screen, rematch, accessibility, and cleanup. |
 | 5. Reliability, performance, and security | Exercise network impairment, connection recovery, browser compatibility, and resource limits. |
